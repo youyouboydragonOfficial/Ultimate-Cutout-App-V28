@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Ultimate Cutout App V28 - Natural Blend</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap');
+
+        body {
+            font-family: 'Noto Sans JP', sans-serif;
+            background-color: #f8fafc;
+            touch-action: none; 
+            overscroll-behavior: none;
+            user-select: none;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .canvas-wrapper {
+            background-color: #ffffff;
+            background-image: 
+                linear-gradient(45deg, #f1f5f9 25%, transparent 25%), 
+                linear-gradient(-45deg, #f1f5f9 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #f1f5f9 75%), 
+                linear-gradient(-45deg, transparent 75%, #f1f5f9 75%);
+            background-size: 20px 20px;
+            overflow: hidden; 
+            border-radius: 0.5rem;
+            flex-grow: 1;
+            position: relative;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.05);
+            cursor: crosshair;
+        }
+
+        .tool-btn { transition: all 0.2s; border: 1px solid #e2e8f0; }
+        .tool-btn:active { transform: scale(0.95); }
+        .tool-btn:disabled { opacity: 0.5; cursor: not-allowed; background-color: #f1f5f9; }
+        
+        .tool-active-brush { background-color: #fee2e2; border-color: #ef4444; color: #b91c1c; }
+        .tool-active-repair { background-color: #dbeafe; border-color: #3b82f6; color: #1d4ed8; }
+        .tool-active-pan { background-color: #dcfce7; border-color: #22c55e; color: #16a34a; }
+
+        #centerBrushPreview {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            border-radius: 50%; border: 2px solid rgba(255,255,255,0.9); 
+            box-shadow: 0 0 4px rgba(0,0,0,0.5); pointer-events: none; z-index: 50; opacity: 0;
+            transition: opacity 0.1s;
+        }
+
+        .loader { border: 4px solid #f1f5f9; border-top: 4px solid #3b82f6; border-radius: 50%; width: 30px; height: 30px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        input[type=range] { -webkit-appearance: none; width: 100%; background: transparent; }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none; height: 20px; width: 20px; border-radius: 50%;
+            background: #64748b; cursor: pointer; margin-top: -8px; box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+        }
+        input[type=range]::-webkit-slider-runnable-track { width: 100%; height: 4px; cursor: pointer; background: #e2e8f0; border-radius: 2px; }
+        
+        .cropper-view-box, .cropper-face { border-radius: 0; }
+        .cropper-line, .cropper-point { background-color: #3b82f6; }
+    </style>
+</head>
+<body class="text-slate-700 h-screen flex flex-col overflow-hidden">
+
+    <header class="bg-white shadow-sm z-20 flex-none px-4 py-2 flex justify-between items-center border-b border-slate-100">
+        <h1 class="text-lg font-bold text-slate-700 flex items-center gap-2">
+            <i class="fa-solid fa-scissors text-blue-500"></i>
+            Ultimate Cutout App V28
+        </h1>
+        <button id="resetBtn" class="text-xs text-red-500 hover:text-white border border-red-200 hover:bg-red-500 px-4 py-1.5 rounded transition font-bold flex items-center gap-1">
+            <i class="fa-solid fa-rotate-left"></i> はじめから
+        </button>
+    </header>
+
+    <main class="flex-grow flex flex-col w-full max-w-7xl mx-auto p-2 sm:p-4 overflow-hidden">
+        
+        <!-- STEP 1: Upload -->
+        <div id="step1-section" class="flex flex-col h-full gap-4">
+            <div id="uploadView" class="flex-grow flex flex-col items-center justify-center bg-white rounded-xl border-2 border-dashed border-slate-200 m-4 shadow-sm cursor-pointer hover:border-blue-400 transition" onclick="document.getElementById('imageInput').click()">
+                <div class="text-center p-8 w-full h-full flex flex-col items-center justify-center">
+                    <i class="fa-regular fa-image text-4xl text-blue-400 mb-4"></i>
+                    <h2 class="text-xl font-bold mb-2 text-slate-700">画像を選択</h2>
+                    <div class="bg-blue-600 text-white font-bold py-3 px-10 rounded-full shadow-lg hover:bg-blue-700 transition active:scale-95">
+                        画像を開く
+                    </div>
+                    <input type="file" id="imageInput" accept="image/*" class="hidden">
+                </div>
+            </div>
+
+            <div id="cropView" class="hidden flex-col h-full gap-2">
+                <div class="bg-slate-800 rounded-lg overflow-hidden relative flex-grow flex items-center justify-center shadow-inner">
+                    <img id="cropImage" src="" alt="Source" style="max-width: 100%; display: block;">
+                </div>
+                <div class="bg-white p-3 rounded-lg shadow flex justify-between items-center flex-none border border-slate-100">
+                    <div class="flex flex-col">
+                        <span class="text-sm font-bold text-slate-700">範囲を選択</span>
+                        <span class="text-xs text-slate-400">編集したいエリアを指定</span>
+                    </div>
+                    <button onclick="finishCrop()" class="bg-blue-600 text-white px-6 py-2.5 rounded-lg font-bold shadow hover:bg-blue-700 text-sm transition flex items-center gap-2">
+                        編集へ進む <i class="fa-solid fa-arrow-right"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- STEP 2: Advanced Editor -->
+        <div id="step2-section" class="hidden flex-col h-full gap-2 relative">
+            
+            <div class="bg-white p-2 rounded-lg shadow-sm flex flex-wrap gap-2 items-center justify-between flex-none z-10 border border-slate-100">
+                <div class="flex gap-2">
+                    <button id="eraserBtn" onclick="setMode('eraser')" class="tool-btn flex flex-col items-center justify-center w-14 h-12 border border-slate-200 rounded hover:bg-slate-50 tool-active-brush">
+                        <i class="fa-solid fa-eraser text-lg mb-0.5 text-red-500"></i><span class="text-[9px] font-bold">消しゴム</span>
+                    </button>
+                    <button id="repairBtn" onclick="setMode('repair_brush')" class="tool-btn flex flex-col items-center justify-center w-14 h-12 border border-slate-200 rounded hover:bg-slate-50">
+                        <i class="fa-solid fa-wand-magic-sparkles text-lg mb-0.5 text-blue-500"></i><span class="text-[9px] font-bold">修復</span>
+                    </button>
+                    <button id="undoActionBtn" onclick="undo()" class="tool-btn flex flex-col items-center justify-center w-14 h-12 border border-slate-200 rounded hover:bg-slate-50 text-slate-400" disabled>
+                        <i class="fa-solid fa-rotate-left text-lg mb-0.5"></i><span class="text-[9px] font-bold">戻す</span>
+                    </button>
+                    <button id="panBtn" onclick="setMode('pan')" class="tool-btn flex flex-col items-center justify-center w-14 h-12 border border-slate-200 rounded hover:bg-slate-50">
+                        <i class="fa-solid fa-hand text-lg mb-0.5"></i><span class="text-[9px] font-bold">移動</span>
+                    </button>
+                </div>
+
+                <div class="flex items-center bg-slate-100 rounded-lg p-1 gap-1">
+                    <button onclick="zoomCanvas(0.9)" class="w-10 h-10 flex items-center justify-center rounded bg-white hover:bg-slate-600 shadow-sm"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
+                    <span id="zoomLevel" class="text-xs font-mono w-10 text-center text-slate-500">100%</span>
+                    <button onclick="zoomCanvas(1.1)" class="w-10 h-10 flex items-center justify-center rounded bg-white hover:bg-slate-600 shadow-sm"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
+                </div>
+
+                <button onclick="downloadResult()" class="ml-auto bg-indigo-600 text-white px-4 py-2 rounded font-bold shadow hover:bg-indigo-700 text-sm flex items-center gap-2 transition active:scale-95">
+                    <i class="fa-solid fa-download"></i> <span class="hidden sm:inline">保存</span>
+                </button>
+            </div>
+
+            <div class="canvas-wrapper relative flex-grow border border-slate-200" id="canvasWrapper">
+                <canvas id="mainCanvas"></canvas>
+                <div id="centerBrushPreview"></div>
+
+                <div id="actionOverlay" class="absolute bottom-6 left-1/2 transform -translate-x-1/2 flex gap-3 z-40 transition-all duration-300 translate-y-20 opacity-0 pointer-events-none w-max">
+                    <button id="execEraserBtn" onclick="applyAction('blend_erase')" class="hidden bg-red-500 hover:bg-red-600 text-white px-6 py-3 rounded-full font-bold shadow-xl flex items-center gap-2 pointer-events-auto border-4 border-white transform hover:scale-105 transition-transform active:scale-95">
+                        <i class="fa-solid fa-eraser"></i> 実行：削除（自然な穴埋め）
+                    </button>
+                    <button id="execRepairBtn" onclick="applyAction('repair')" class="hidden bg-blue-500 hover:bg-blue-600 text-white px-6 py-3 rounded-full font-bold shadow-xl flex items-center gap-2 pointer-events-auto border-4 border-white transform hover:scale-105 transition-transform active:scale-95">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i> 実行：修復（なじませ）
+                    </button>
+                </div>
+
+                <div id="processingOverlay" class="absolute inset-0 bg-white bg-opacity-90 z-50 hidden flex-col items-center justify-center">
+                    <div class="loader mb-2"></div>
+                    <p id="processText" class="text-blue-600 font-bold text-sm animate-pulse">高画質処理中...</p>
+                </div>
+            </div>
+
+            <div id="brushControls" class="bg-white p-3 rounded-lg shadow-sm flex items-center gap-3 transition-opacity duration-200 flex-none border border-slate-100">
+                <span id="brushLabel" class="text-xs font-bold text-slate-500 whitespace-nowrap">ブラシサイズ</span>
+                <i class="fa-solid fa-circle text-[8px] text-slate-300"></i>
+                <input type="range" id="brushSize" min="5" max="150" value="40" class="flex-grow h-8">
+                <i class="fa-solid fa-circle text-xl text-slate-300"></i>
+            </div>
+        </div>
+    </main>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.1/fabric.min.js"></script>
+
+    <script>
+        // --- Variables ---
+        let cropper = null;
+        let canvas = null;
+        let originalFileName = 'image';
+        let currentMode = 'eraser'; 
+        let undoStack = [];
+        let previewTimeout;
+        let highResOriginalImage = null;
+        let displayScale = 1;
+
+        // Elements
+        const step1 = document.getElementById('step1-section');
+        const uploadView = document.getElementById('uploadView');
+        const cropView = document.getElementById('cropView');
+        const step2 = document.getElementById('step2-section');
+        const imageInput = document.getElementById('imageInput');
+        
+        const undoBtn = document.getElementById('undoActionBtn');
+        const eraserBtn = document.getElementById('eraserBtn');
+        const repairBtn = document.getElementById('repairBtn');
+        const panBtn = document.getElementById('panBtn');
+        
+        const actionOverlay = document.getElementById('actionOverlay');
+        const execEraser = document.getElementById('execEraserBtn');
+        const execRepair = document.getElementById('execRepairBtn');
+        const previewCircle = document.getElementById('centerBrushPreview');
+
+        // --- RESET ---
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            if (cropper) { cropper.destroy(); cropper = null; }
+            if (canvas) { canvas.dispose(); canvas = null; }
+            imageInput.value = '';
+            document.getElementById('cropImage').src = '';
+            highResOriginalImage = null;
+            
+            step2.classList.add('hidden');
+            step2.classList.remove('flex');
+            cropView.classList.add('hidden');
+            cropView.classList.remove('flex');
+            step1.classList.remove('hidden');
+            uploadView.classList.remove('hidden');
+            uploadView.classList.add('flex');
+
+            undoStack = [];
+            currentMode = 'eraser';
+            updateUI();
+        });
+
+        // --- UPLOAD ---
+        imageInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                originalFileName = file.name.split('.')[0];
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    document.getElementById('cropImage').src = ev.target.result;
+                    uploadView.classList.add('hidden');
+                    uploadView.classList.remove('flex');
+                    cropView.classList.remove('hidden');
+                    cropView.classList.add('flex');
+                    if (cropper) cropper.destroy();
+                    cropper = new Cropper(document.getElementById('cropImage'), {
+                        viewMode: 1, dragMode: 'move', autoCropArea: 1,
+                        background: false, guides: true, center: true, modal: true,
+                        movable: true, zoomable: true,
+                    });
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        // --- FINISH CROP ---
+        function finishCrop() {
+            if(!cropper) return;
+            cropper.getCroppedCanvas().toBlob((blob) => {
+                const url = URL.createObjectURL(blob);
+                const img = new Image();
+                img.onload = () => {
+                    highResOriginalImage = img;
+                    step1.classList.add('hidden');
+                    step2.classList.remove('hidden');
+                    step2.classList.add('flex');
+                    setTimeout(() => initFabric(img), 50);
+                };
+                img.src = url;
+            }, 'image/png');
+        }
+
+        // --- INIT FABRIC ---
+        function initFabric(imgObj) {
+            const wrapper = document.getElementById('canvasWrapper');
+            if(canvas) canvas.dispose();
+
+            canvas = new fabric.Canvas('mainCanvas', {
+                isDrawingMode: true,
+                backgroundColor: null,
+                selection: false
+            });
+
+            resizeCanvas();
+            window.addEventListener('resize', resizeCanvas);
+
+            const padding = 20;
+            const availW = canvas.width - padding*2;
+            const availH = canvas.height - padding*2;
+            displayScale = Math.min(availW / imgObj.width, availH / imgObj.height);
+            
+            fabric.Image.fromURL(imgObj.src, (img) => {
+                img.set({
+                    left: canvas.width/2, top: canvas.height/2,
+                    originX: 'center', originY: 'center',
+                    scaleX: displayScale, scaleY: displayScale,
+                    selectable: false, evented: false, id: 'baseImage'
+                });
+                canvas.add(img);
+                canvas.sendToBack(img);
+                
+                setMode('eraser');
+                undoStack = [];
+                updateUI();
+            });
+
+            canvas.on('path:created', (e) => {
+                e.path.set('mode', currentMode);
+                undoStack.push(e.path);
+                checkForPaths();
+                updateUI();
+            });
+            
+            setupPanZoom();
+        }
+
+        function resizeCanvas() {
+            if(!canvas) return;
+            const wrapper = document.getElementById('canvasWrapper');
+            canvas.setWidth(wrapper.clientWidth);
+            canvas.setHeight(wrapper.clientHeight);
+            canvas.renderAll();
+        }
+
+        function setupPanZoom() {
+            let isDragging = false;
+            let lastX, lastY;
+            
+            canvas.on('mouse:down', (o) => {
+                if (currentMode === 'pan') {
+                    isDragging = true;
+                    lastX = o.e.clientX || o.e.touches[0].clientX;
+                    lastY = o.e.clientY || o.e.touches[0].clientY;
+                }
+            });
+            canvas.on('mouse:move', (o) => {
+                if (isDragging && currentMode === 'pan') {
+                    const e = o.e;
+                    const vpt = canvas.viewportTransform;
+                    const curX = e.clientX || e.touches[0].clientX;
+                    const curY = e.clientY || e.touches[0].clientY;
+                    vpt[4] += curX - lastX;
+                    vpt[5] += curY - lastY;
+                    canvas.requestRenderAll();
+                    lastX = curX; lastY = curY;
+                }
+            });
+            canvas.on('mouse:up', () => isDragging = false);
+            
+            canvas.on('mouse:wheel', (opt) => {
+                const delta = opt.e.deltaY;
+                let zoom = canvas.getZoom();
+                zoom *= 0.999 ** delta;
+                if (zoom > 10) zoom = 10; if (zoom < 0.1) zoom = 0.1;
+                canvas.zoomToPoint({ x: opt.e.offsetX, y: opt.e.offsetY }, zoom);
+                opt.e.preventDefault();
+                opt.e.stopPropagation();
+                updateUI();
+                if (currentMode !== 'pan') updatePreviewCircle();
+            });
+        }
+
+        // --- TOOLS ---
+        function setMode(mode) {
+            currentMode = mode;
+            [eraserBtn, repairBtn, panBtn].forEach(b => b.className = "tool-btn flex flex-col items-center justify-center w-14 h-12 border border-slate-200 rounded hover:bg-slate-50");
+            
+            const brushLabel = document.getElementById('brushLabel');
+            if (mode === 'eraser') {
+                canvas.isDrawingMode = true;
+                eraserBtn.classList.add('tool-active-brush');
+                brushLabel.innerText = "消しゴムサイズ";
+                updateBrushColor('rgba(239, 68, 68, 0.4)');
+                canvas.defaultCursor = 'crosshair';
+            } else if (mode === 'repair_brush') {
+                canvas.isDrawingMode = true;
+                repairBtn.classList.add('tool-active-repair');
+                brushLabel.innerText = "修復ブラシサイズ";
+                updateBrushColor('rgba(59, 130, 246, 0.4)');
+                canvas.defaultCursor = 'crosshair';
+            } else {
+                canvas.isDrawingMode = false;
+                panBtn.classList.add('tool-active-pan');
+                canvas.defaultCursor = 'grab';
+            }
+            updateUI();
+        }
+
+        function updateBrushColor(color) {
+            if (!canvas) return;
+            const size = parseInt(document.getElementById('brushSize').value, 10);
+            const brush = new fabric.PencilBrush(canvas);
+            brush.width = size;
+            brush.color = color;
+            canvas.freeDrawingBrush = brush;
+            previewCircle.style.backgroundColor = color;
+            updatePreviewCircle();
+        }
+
+        function updatePreviewCircle() {
+            if (!canvas) return;
+            const size = parseInt(document.getElementById('brushSize').value, 10);
+            const zoom = canvas.getZoom();
+            const visualSize = size * zoom;
+            previewCircle.style.width = visualSize + 'px';
+            previewCircle.style.height = visualSize + 'px';
+        }
+
+        document.getElementById('brushSize').addEventListener('input', (e) => {
+            previewCircle.style.opacity = 1;
+            clearTimeout(previewTimeout);
+            previewTimeout = setTimeout(() => previewCircle.style.opacity = 0, 800);
+            if (canvas && canvas.freeDrawingBrush) {
+                canvas.freeDrawingBrush.width = parseInt(e.target.value, 10);
+                updatePreviewCircle();
+            }
+        });
+
+        function undo() {
+            if (!canvas || undoStack.length === 0) return;
+            const path = undoStack.pop();
+            canvas.remove(path);
+            canvas.requestRenderAll();
+            checkForPaths();
+            updateUI();
+        }
+
+        function updateUI() {
+            undoBtn.disabled = undoStack.length === 0;
+            if (undoStack.length > 0) {
+                undoBtn.classList.remove('text-slate-400');
+                undoBtn.classList.add('text-slate-700');
+            } else {
+                undoBtn.classList.add('text-slate-400');
+                undoBtn.classList.remove('text-slate-700');
+            }
+            if(canvas) document.getElementById('zoomLevel').innerText = Math.round(canvas.getZoom() * 100) + '%';
+        }
+
+        function checkForPaths() {
+            const paths = canvas ? canvas.getObjects().filter(o => o.type === 'path') : [];
+            if (paths.length > 0) {
+                actionOverlay.classList.remove('translate-y-20', 'opacity-0', 'pointer-events-none');
+                if (currentMode === 'eraser') {
+                    execEraser.classList.remove('hidden');
+                    execRepair.classList.add('hidden');
+                } else if (currentMode === 'repair_brush') {
+                    execEraser.classList.add('hidden');
+                    execRepair.classList.remove('hidden');
+                }
+            } else {
+                actionOverlay.classList.add('translate-y-20', 'opacity-0', 'pointer-events-none');
+            }
+        }
+
+        function zoomCanvas(factor) {
+            if(!canvas) return;
+            let zoom = canvas.getZoom();
+            zoom *= factor;
+            if (zoom > 10) zoom = 10; if (zoom < 0.1) zoom = 0.1;
+            canvas.zoomToPoint({ x: canvas.width/2, y: canvas.height/2 }, zoom);
+            updateUI();
+            if (currentMode !== 'pan') updatePreviewCircle();
+        }
+
+        // --- CORE ALGORITHM: Natural Blend ---
+        async function applyAction(type) {
+            if (!canvas || !highResOriginalImage) return;
+            const paths = canvas.getObjects().filter(o => o.type === 'path');
+            if (paths.length === 0) return;
+
+            const savedZoom = canvas.getZoom();
+            const savedVpt = [...canvas.viewportTransform];
+
+            const processingOverlay = document.getElementById('processingOverlay');
+            processingOverlay.classList.remove('hidden');
+            processingOverlay.classList.add('flex');
+            actionOverlay.classList.add('translate-y-20', 'opacity-0', 'pointer-events-none');
+
+            await new Promise(r => setTimeout(r, 50));
+
+            try {
+                // Setup High Res
+                canvas.setViewportTransform([1,0,0,1,0,0]);
+                canvas.setZoom(1);
+                
+                const fabricImg = canvas.getObjects().find(o => o.id === 'baseImage');
+                const multiplier = highResOriginalImage.width / (fabricImg.width * fabricImg.scaleX);
+
+                paths.forEach(p => p.visible = false);
+                const bgDataUrl = canvas.toDataURL({ multiplier: multiplier, format: 'png' });
+                
+                fabricImg.visible = false;
+                canvas.backgroundColor = 'black'; 
+                paths.forEach(p => {
+                    p.visible = true;
+                    p.stroke = 'white'; 
+                    p.strokeWidth += 2; 
+                });
+                const maskDataUrl = canvas.toDataURL({ multiplier: multiplier, format: 'png' });
+                
+                canvas.backgroundColor = null;
+                fabricImg.visible = true;
+                paths.forEach(p => {
+                    p.visible = true;
+                    p.strokeWidth -= 2;
+                    if (p.mode === 'eraser') p.stroke = 'rgba(239, 68, 68, 0.4)';
+                    else p.stroke = 'rgba(59, 130, 246, 0.4)';
+                });
+                canvas.setZoom(savedZoom);
+                canvas.setViewportTransform(savedVpt);
+
+                const [bgImg, maskImg] = await Promise.all([
+                    new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = bgDataUrl; }),
+                    new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = maskDataUrl; })
+                ]);
+
+                const w = bgImg.width;
+                const h = bgImg.height;
+                const workCanvas = document.createElement('canvas');
+                workCanvas.width = w; workCanvas.height = h;
+                const ctx = workCanvas.getContext('2d');
+                ctx.drawImage(bgImg, 0, 0);
+                const imageData = ctx.getImageData(0, 0, w, h);
+                const d = imageData.data;
+
+                const maskCanvas = document.createElement('canvas');
+                maskCanvas.width = w; maskCanvas.height = h;
+                const mCtx = maskCanvas.getContext('2d');
+                mCtx.drawImage(maskImg, 0, 0);
+                const mData = mCtx.getImageData(0, 0, w, h).data;
+
+                // --- NEW ALGORITHM: Weighted Average Filling (Wave-free) ---
+                if (type === 'blend_erase') {
+                    const visited = new Uint8Array(w * h);
+                    for(let i=0; i<w*h; i++) visited[i] = mData[i*4] > 100 ? 0 : 1; 
+
+                    for(let pass=0; pass<40; pass++){
+                        let changed = false;
+                        
+                        const process = (x, y) => {
+                            const idx = y*w+x;
+                            if(visited[idx] === 1) return false;
+
+                            let rSum=0, gSum=0, bSum=0, count=0;
+                            // Check valid neighbors (8 directions)
+                            for(let ky=-1; ky<=1; ky++){
+                                for(let kx=-1; kx<=1; kx++){
+                                    if(kx===0 && ky===0) continue;
+                                    const nx=x+kx, ny=y+ky;
+                                    if(nx>=0 && nx<w && ny>=0 && ny<h){
+                                        const nIdx = ny*w+nx;
+                                        if(visited[nIdx] === 1){
+                                            rSum+=d[nIdx*4];
+                                            gSum+=d[nIdx*4+1];
+                                            bSum+=d[nIdx*4+2];
+                                            count++;
+                                        }
+                                    }
+                                }
+                            }
+                            
+                            if(count > 0){
+                                // Use AVERAGE of valid neighbors instead of copy
+                                // This prevents directional streaks and wave patterns
+                                d[idx*4] = rSum / count;
+                                d[idx*4+1] = gSum / count;
+                                d[idx*4+2] = bSum / count;
+                                d[idx*4+3] = 255;
+                                visited[idx] = 1;
+                                return true;
+                            }
+                            return false;
+                        };
+
+                        // Multi-directional scanning
+                        for(let y=0; y<h; y++){ for(let x=0; x<w; x++) { if(process(x, y)) changed = true; }}
+                        for(let y=h-1; y>=0; y--){ for(let x=w-1; x>=0; x--) { if(process(x, y)) changed = true; }}
+                        
+                        if(!changed) break;
+                    }
+
+                    // ADDITION: Texture Grain (Noise)
+                    // After smooth filling, add subtle noise to match natural photo grain
+                    // This prevents the "plastic/blurry" look
+                    for(let y=0; y<h; y++){
+                        for(let x=0; x<w; x++){
+                            const idx = y*w+x;
+                            if(mData[idx*4] > 100){ // Only in erased area
+                                const noise = (Math.random() - 0.5) * 15; // Subtle grain
+                                d[idx*4] = Math.max(0, Math.min(255, d[idx*4] + noise));
+                                d[idx*4+1] = Math.max(0, Math.min(255, d[idx*4+1] + noise));
+                                d[idx*4+2] = Math.max(0, Math.min(255, d[idx*4+2] + noise));
+                            }
+                        }
+                    }
+
+                } else if (type === 'repair') {
+                    // Repair Logic (Weighted Blur)
+                    const rad = 6;
+                    const orig = new Uint8ClampedArray(d);
+                    for(let y=0; y<h; y++){
+                        for(let x=0; x<w; x++){
+                            const idx = y*w+x;
+                            if(mData[idx*4] > 100){
+                                let r=0,g=0,b=0,tw=0;
+                                for(let ky=-rad; ky<=rad; ky++){
+                                    for(let kx=-rad; kx<=rad; kx++){
+                                        const ny=y+ky, nx=x+kx;
+                                        if(ny>=0 && ny<h && nx>=0 && nx<w){
+                                            const ni = (ny*w+nx)*4;
+                                            const wgt = 1 / (1 + Math.sqrt(kx*kx+ky*ky));
+                                            r+=orig[ni]*wgt; g+=orig[ni+1]*wgt; b+=orig[ni+2]*wgt; tw+=wgt;
+                                        }
+                                    }
+                                }
+                                if(tw>0){
+                                    d[idx*4] = r/tw; d[idx*4+1] = g/tw; d[idx*4+2] = b/tw; d[idx*4+3] = 255;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Update
+                ctx.putImageData(imageData, 0, 0);
+                const newDataUrl = workCanvas.toDataURL();
+                highResOriginalImage.src = newDataUrl;
+                
+                await new Promise(resolve => {
+                    highResOriginalImage.onload = () => {
+                        fabricImg.setSrc(highResOriginalImage.src, () => {
+                            resolve();
+                        });
+                    }
+                });
+
+                paths.forEach(p => canvas.remove(p));
+                undoStack = [];
+                updateUI();
+                canvas.requestRenderAll();
+                checkForPaths();
+                
+                processingOverlay.classList.remove('flex');
+                processingOverlay.classList.add('hidden');
+
+            } catch(e) {
+                console.error(e);
+                alert("エラーが発生しました: " + e.message);
+                processingOverlay.classList.remove('flex');
+                processingOverlay.classList.add('hidden');
+            }
+        }
+
+        function downloadResult() {
+            canvas.discardActiveObject();
+            canvas.setViewportTransform([1,0,0,1,0,0]);
+            canvas.setZoom(1);
+            
+            const fabricImg = canvas.getObjects().find(o => o.id === 'baseImage');
+            const multiplier = highResOriginalImage.width / (fabricImg.width * fabricImg.scaleX);
+
+            const link = document.createElement('a');
+            link.download = `${originalFileName}_edited.png`;
+            link.href = canvas.toDataURL({ format: 'png', multiplier: multiplier });
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
+        });
+    </script>
+</body>
+</html>
